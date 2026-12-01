@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 - Add Transifex translations link to README
 
+### Changed
+
+- Improve PDF generation performance (fewer SQL queries, faster rendering, session released during the export)
+
 ### Fixed
 
 - Fix PDF export crash on tickets with tables containing nested-quote styles

@@ -66,6 +66,9 @@ class PluginPdfSimplePDF
     private $colsw = [];
     private $align = [];
 
+    /** @var array<string, float> height of a single line cell, indexed by font and padding */
+    private $single_line_heights = [];
+
     /**
      * Create a new PDF
      *
@@ -321,45 +324,19 @@ class PluginPdfSimplePDF
         $this->pdf->SetFillColor($gray, $gray, $gray);
         $this->pdf->SetCellPadding($padd);
 
-        $max = $miny;
+        $max  = $miny;
         $rowy = $this->pdf->GetY();
-        $pageatstart = $this->pdf->getPage();
-        $measurey = $this->pdf->getMargins()['top'];
 
-        /* Dry run - compute max cell height. */
-        $this->pdf->startTransaction();
-        $i = 0;
-        foreach ($msgs as $msg) {
-            if ($i < count($this->cols)) {
-                $this->pdf->SetXY($this->colsx[$i], $measurey);
-                $this->pdf->writeHTMLCell(
-                    $this->colsw[$i], // $w (float) Cell width. If 0, the cell extends up to the right margin.
-                    $miny,            // $h (float) Cell minimum height. The cell extends automatically if needed.
-                    '',               // $x (float) upper-left corner X coordinate
-                    '',               // $y (float) upper-left corner Y coordinate
-                    $msg,             // $html (string) html text to print. Default value: empty string.
-                    0,                // $border (mixed) Indicates if borders must be drawn around the cell. The value can be a number:<ul><li>0: no border (default)</li><li>1: frame</li></ul> or a string containing some or all of the following characters (in any order):<ul><li>L: left</li><li>T: top</li><li>R: right</li><li>B: bottom</li></ul> or an array of line styles for each border group - for example: array('LTRB' => array('width' => 2, 'cap' => 'butt', 'join' => 'miter', 'dash' => 0, 'color' => array(0, 0, 0)))
-                    2,                // $ln (int) Indicates where the current position should go after the call. Possible values are:<ul><li>0: to the right (or left for RTL language)</li><li>1: to the beginning of the next line</li><li>2: below</li></ul>
-                    1,                // $fill (boolean) Indicates if the cell background must be painted (true) or transparent (false).
-                    true,             // $reseth (boolean) if true reset the last cell height (default true).
-                    self::LEFT,       // $align (string) Allows to center or align the text. Possible values are:<ul><li>L : left align</li><li>C : center</li><li>R : right align</li><li>'' : empty string : left for LTR or right for RTL</li></ul>
-                    true,              // $autopadding (boolean) if true, uses internal padding and automatically adjust it to account for line width.
-                );
-                $height = $this->pdf->GetY() - $measurey;
-                if ($this->pdf->getPage() === $pageatstart && $height > $max) {
-                    $max = $height;
-                }
-                $i++;
-            } else {
-                break;
+        /* compute max cell height, only needed to align the cells of a multi-column row */
+        $multicol = min(count($msgs), count($this->cols)) > 1;
+        if ($multicol) {
+            $max = $this->computeRowHeight($msgs, $miny);
+
+            // Detect if content will go over page footer and add new page
+            if ($rowy + $max > $this->pdf->getPageHeight() - $this->pdf->getBreakMargin()) {
+                $this->pdf->AddPage();
+                $rowy = $this->pdf->GetY();
             }
-        }
-        $this->pdf->rollbackTransaction(true);
-
-        // Detect if content will go over page footer and add new page
-        if ($rowy + $max > $this->pdf->getPageHeight() - $this->pdf->getBreakMargin()) {
-            $this->pdf->AddPage();
-            $rowy = $this->pdf->GetY();
         }
 
         /* real run */
@@ -393,11 +370,128 @@ class PluginPdfSimplePDF
             }
         }
         // TCPDF 7.0 doesn't update getLastH / $lastH, so we need to track the current height ourselves.
-        if ($this->pdf->getPage() === $pagebefore) {
+        if ($multicol && $this->pdf->getPage() === $pagebefore) {
             $this->pdf->SetY($rowy + $max + 1);
         } else {
             $this->pdf->SetY($this->pdf->GetY() + 1);
         }
+    }
+
+    /**
+     * Compute the height of a multi-column row
+     *
+     * @param array $msgs strings to display, one per column
+     * @param float $miny minimum size of the row (mm)
+     *
+     * @return float
+    **/
+    private function computeRowHeight(array $msgs, $miny)
+    {
+        $max        = $miny;
+        $html_cells = [];
+        foreach (array_slice(array_values($msgs), 0, count($this->cols)) as $i => $msg) {
+            $msg = (string) $msg;
+            if ($this->isSingleLinePlainText($msg, $this->colsw[$i])) {
+                $max = max($max, $this->getSingleLineHeight($miny));
+            } else {
+                $html_cells[$i] = $msg;
+            }
+        }
+
+        if ($html_cells === []) {
+            return $max;
+        }
+
+        return max($max, $this->measureCellsHeight($html_cells, $miny));
+    }
+
+    /**
+     * Measure the highest of some cells with a dry run, without altering the document
+     *
+     * Cells are written at the top of the page so that a cell that would overflow the
+     * current page is measured entirely (TCPDF 7.0 doesn't update getLastH, so the height
+     * is computed from the Y position).
+     *
+     * @param array<int, string> $cells html to display, indexed by column
+     * @param float              $miny  minimum size of the row (mm)
+     *
+     * @return float
+    **/
+    private function measureCellsHeight(array $cells, $miny)
+    {
+        $max         = $miny;
+        $pageatstart = $this->pdf->getPage();
+        $measurey    = $this->pdf->getMargins()['top'];
+
+        $this->pdf->startTransaction();
+        foreach ($cells as $i => $msg) {
+            $this->pdf->SetXY($this->colsx[$i], $measurey);
+            $this->pdf->writeHTMLCell(
+                $this->colsw[$i],
+                $miny,
+                '',
+                '',
+                $msg,
+                0,
+                2,
+                1,
+                true,
+                self::LEFT,
+                true,
+            );
+            $height = $this->pdf->GetY() - $measurey;
+            if ($this->pdf->getPage() === $pageatstart && $height > $max) {
+                $max = $height;
+            }
+        }
+        $this->pdf->rollbackTransaction(true);
+
+        return $max;
+    }
+
+    /**
+     * Height of a cell holding a single line of plain text, memoized per font and padding
+     *
+     * @param float $miny minimum size of the row (mm)
+     *
+     * @return float
+    **/
+    private function getSingleLineHeight($miny)
+    {
+        $paddings = $this->pdf->getCellPaddings();
+        $key      = implode('|', [
+            $this->pdf->getFontFamily(),
+            $this->pdf->getFontStyle(),
+            $this->pdf->getFontSizePt(),
+            $paddings['T'],
+            $paddings['B'],
+            $miny,
+        ]);
+        $this->single_line_heights[$key] ??= $this->measureCellsHeight([0 => 'X'], $miny);
+
+        return $this->single_line_heights[$key];
+    }
+
+    /**
+     * Whether a cell content is plain text fitting on a single line of the column
+     *
+     * @param string $msg
+     * @param float  $width column width (mm)
+     *
+     * @return bool
+    **/
+    private function isSingleLinePlainText(string $msg, $width): bool
+    {
+        if (
+            $msg === ''
+            || $msg !== trim($msg)
+            || preg_match('/[<>&\r\n\t]| {2}/', $msg)
+        ) {
+            return false;
+        }
+        $paddings = $this->pdf->getCellPaddings();
+
+        return $this->pdf->GetStringWidth($msg) < ($width - $paddings['L'] - $paddings['R'] - 0.01);
     }
 
     /**
