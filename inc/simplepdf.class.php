@@ -326,6 +326,7 @@ class PluginPdfSimplePDF
         $pageatstart = $this->pdf->getPage();
         $measurey = $this->pdf->getMargins()['top'];
 
+<<<<<<< HEAD
         /* Dry run - compute max cell height. */
         $this->pdf->startTransaction();
         $i = 0;
@@ -361,6 +362,22 @@ class PluginPdfSimplePDF
             $this->pdf->AddPage();
             $rowy = $this->pdf->GetY();
         }
+=======
+        /* drop images TCPDF cannot decode (corrupted file, invalid PNG, ...), they would crash the whole export */
+        $msgs = array_map(
+            fn($msg) => preg_replace_callback(
+                '/<img\b[^>]*>/i',
+                fn($img) => $this->canRenderHtml($img[0]) ? $img[0] : '',
+                (string) $msg,
+            ),
+            $msgs,
+        );
+
+        /* compute max cell height */
+        if (min(count($msgs), count($this->cols)) > 1) {
+            $max = $this->computeRowHeight($msgs, $miny);
+        }
+>>>>>>> 3c838c4 (fix(perf): Improve PDF generation performance (#112))
 
         /* real run */
         $pagebefore = $this->pdf->getPage();
@@ -392,11 +409,107 @@ class PluginPdfSimplePDF
                 break;
             }
         }
+<<<<<<< HEAD
         // TCPDF 7.0 doesn't update getLastH / $lastH, so we need to track the current height ourselves.
         if ($this->pdf->getPage() === $pagebefore) {
             $this->pdf->SetY($rowy + $max + 1);
         } else {
             $this->pdf->SetY($this->pdf->GetY() + 1);
+=======
+        $this->pdf->SetY($this->pdf->GetY() + 1);
+    }
+
+    /**
+     * Compute the height of a multi-column row
+     *
+     * @param array $msgs strings to display, one per column
+     * @param float $miny minimum size of the row (mm)
+     *
+     * @return float
+    **/
+    private function computeRowHeight(array $msgs, $miny)
+    {
+        $max        = $miny;
+        $html_cells = [];
+        foreach (array_slice(array_values($msgs), 0, count($this->cols)) as $i => $msg) {
+            $msg = (string) $msg;
+            if ($this->isSingleLinePlainText($msg, $this->colsw[$i])) {
+                $height = $this->pdf->getStringHeight($this->colsw[$i], $msg);
+                if ($height > $max) {
+                    $max = $height;
+                }
+            } else {
+                $html_cells[$i] = $msg;
+            }
+        }
+
+        if ($html_cells === []) {
+            return $max;
+        }
+
+        /* dry run */
+        $this->pdf->startTransaction();
+        foreach ($html_cells as $i => $msg) {
+            $this->pdf->writeHTMLCell(
+                $this->colsw[$i],
+                $miny,
+                '',
+                '',
+                $msg,
+                0,
+                0,
+                1,
+                true,
+                self::LEFT,
+                true,
+            );
+            if ($this->pdf->getLastH() > $max) {
+                $max = $this->pdf->getLastH();
+            }
+        }
+        $this->pdf = $this->pdf->rollbackTransaction();
+
+        return $max;
+    }
+
+    /**
+     * Whether a cell content is plain text fitting on a single line of the column
+     *
+     * @param string $msg
+     * @param float  $width column width (mm)
+     *
+     * @return bool
+    **/
+    private function isSingleLinePlainText(string $msg, $width): bool
+    {
+        if (
+            $msg === ''
+            || $msg !== trim($msg)
+            || preg_match('/[<>&\r\n\t]| {2}/', $msg)
+        ) {
+            return false;
+        }
+        $paddings = $this->pdf->getCellPaddings();
+
+        return $this->pdf->GetStringWidth($msg) < ($width - $paddings['L'] - $paddings['R'] - 0.01);
+    }
+
+    /**
+     * Check if TCPDF is able to render an HTML fragment, without altering the document
+     *
+     * @param string $html
+     *
+     * @return bool
+    **/
+    private function canRenderHtml(string $html): bool
+    {
+        $this->pdf->startTransaction();
+        try {
+            $this->pdf->writeHTMLCell(0, 0, '', '', $html);
+            $success = true;
+        } catch (Throwable $e) {
+            $success = false;
+>>>>>>> 3c838c4 (fix(perf): Improve PDF generation performance (#112))
         }
     }
 

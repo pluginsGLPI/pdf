@@ -16,11 +16,19 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Fix PDF export crash on tickets with tables containing nested-quote styles
 - Fix base64 images (e.g. in ticket tasks) corrupted or missing in PDF export
 
+<<<<<<< HEAD
 ## [4.2.0] - 2026-10-06
 
 ### Added
 
 - GLPI 12 compatibility
+=======
+### Changed
+
+- Improve PDF generation performance (fewer SQL queries, faster rendering, session released during the export)
+
+## [4.1.6] - 2026-10-06
+>>>>>>> 3c838c4 (fix(perf): Improve PDF generation performance (#112))
 
 ### Fixed
 

@@ -431,6 +431,102 @@ abstract class PluginPdfCommon extends CommonGLPI
         }
     }
 
+<<<<<<< HEAD
+=======
+    /**
+     * Get the names of groups, sorted and separated by commas, ready to be displayed in a PDF cell
+     *
+     * @param array $groups_ids
+     *
+     * @return string
+     */
+    public static function getGroupNames(array $groups_ids): string
+    {
+        $names = array_map(
+            static fn($id) => Dropdown::getDropdownName('glpi_groups', $id),
+            $groups_ids,
+        );
+        natcasesort($names);
+
+        return Toolbox::stripTags(implode(', ', $names));
+    }
+
+    /**
+     * Get the name of a user, memoized for the current request
+     *
+     * @param int $users_id
+     *
+     * @return string
+     */
+    public static function getUserNameCached($users_id): string
+    {
+        static $names = [];
+
+        $users_id = (int) $users_id;
+        if (!array_key_exists($users_id, $names)) {
+            $dbu              = new DbUtils();
+            $names[$users_id] = $dbu->getUserName($users_id);
+        }
+
+        return $names[$users_id];
+    }
+
+    /**
+     * Get the name of a dropdown value, memoized for the current request
+     *
+     * @param string $table
+     * @param int    $id
+     *
+     * @return string
+     */
+    public static function getDropdownNameCached(string $table, $id): string
+    {
+        static $names = [];
+
+        $key = $table . '#' . (int) $id;
+        if (!array_key_exists($key, $names)) {
+            $names[$key] = (string) Dropdown::getDropdownName($table, $id);
+        }
+
+        return $names[$key];
+    }
+
+    /**
+     * Get the groups ids of several items of the same type, indexed by item id
+     *
+     * @param string $itemtype
+     * @param array  $items_ids
+     * @param int    $type      Group_Item::GROUP_TYPE_NORMAL or Group_Item::GROUP_TYPE_TECH
+     *
+     * @return array<int, int[]>
+     */
+    public static function getGroupsIdsForItems(string $itemtype, array $items_ids, int $type): array
+    {
+        /** @var DBmysql $DB */
+        global $DB;
+
+        if ($items_ids === []) {
+            return [];
+        }
+
+        $groups_ids = [];
+        $iterator   = $DB->request([
+            'SELECT' => ['items_id', 'groups_id'],
+            'FROM'   => Group_Item::getTable(),
+            'WHERE'  => [
+                'itemtype' => $itemtype,
+                'items_id' => array_values(array_unique($items_ids)),
+                'type'     => $type,
+            ],
+        ]);
+        foreach ($iterator as $row) {
+            $groups_ids[$row['items_id']][] = $row['groups_id'];
+        }
+
+        return $groups_ids;
+    }
+
+>>>>>>> 3c838c4 (fix(perf): Improve PDF generation performance (#112))
     public static function mainTitle(PluginPdfSimplePDF $pdf, $item)
     {
         $pdf->setColumnsSize(50, 50);
