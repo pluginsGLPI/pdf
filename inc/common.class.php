@@ -431,26 +431,6 @@ abstract class PluginPdfCommon extends CommonGLPI
         }
     }
 
-<<<<<<< HEAD
-=======
-    /**
-     * Get the names of groups, sorted and separated by commas, ready to be displayed in a PDF cell
-     *
-     * @param array $groups_ids
-     *
-     * @return string
-     */
-    public static function getGroupNames(array $groups_ids): string
-    {
-        $names = array_map(
-            static fn($id) => Dropdown::getDropdownName('glpi_groups', $id),
-            $groups_ids,
-        );
-        natcasesort($names);
-
-        return Toolbox::stripTags(implode(', ', $names));
-    }
-
     /**
      * Get the name of a user, memoized for the current request
      *
@@ -526,7 +506,6 @@ abstract class PluginPdfCommon extends CommonGLPI
         return $groups_ids;
     }
 
->>>>>>> 3c838c4 (fix(perf): Improve PDF generation performance (#112))
     public static function mainTitle(PluginPdfSimplePDF $pdf, $item)
     {
         $pdf->setColumnsSize(50, 50);
